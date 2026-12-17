@@ -44,7 +44,7 @@ jobs:
             compileSdk 34
             defaultConfig { applicationId 'com.tehdjawa.kasir'; minSdk 24; targetSdk 34; versionCode $GITHUB_RUN_NUMBER; versionName '1.$GITHUB_RUN_NUMBER' }
             signingConfigs { tetap { storeFile file('../../apk.keystore'); storePassword 'android'; keyAlias 'kasir'; keyPassword 'android' } }
-            buildTypes { release { signingConfig signingConfigs.tetap } }
+            buildTypes { release { signingConfig signingConfigs.tetap; minifyEnabled true; shrinkResources true; debuggable false; proguardFiles getDefaultProguardFile('proguard-android-optimize.txt') } }
           }
           X
           if [ -f ../icon.png ]; then

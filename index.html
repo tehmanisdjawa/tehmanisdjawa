@@ -1483,9 +1483,18 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 01-8 0"/></svg>
         <span>Pengeluaran</span>
       </button>
-      <button class="menuDropItem" id="setorBtn" style="display:none;"><span>Setor Uang</span></button>
-      <button class="menuDropItem" id="ringkasBtn" style="display:none;"><span>Ringkasan Harian (WA)</span></button>
-      <button class="menuDropItem" id="tutupKasBtn" style="display:none;"><span>Tutup Kas</span></button>
+      <button class="menuDropItem" id="setorBtn" style="display:none;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>Setor Uang</span>
+      </button>
+      <button class="menuDropItem" id="ringkasBtn" style="display:none;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.4 8.4 0 01-12.5 7.3L3 21l2.2-5.5A8.4 8.4 0 1121 11.5z"/></svg>
+        <span>Ringkasan Harian (WA)</span>
+      </button>
+      <button class="menuDropItem" id="tutupKasBtn" style="display:none;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg>
+        <span>Tutup Kas</span>
+      </button>
       <button class="menuDropItem" id="hargaModalBtn" style="display:none;">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 6.5C17 4.6 14.8 3.5 12 3.5S7 4.7 7 6.8c0 4.4 10 2.2 10 6.6 0 2.2-2.2 3.6-5 3.6s-5-1.2-5-3.2"/></svg>
         <span>Harga, Modal &amp; Laba</span>
@@ -8743,11 +8752,15 @@ const kunciVar = v => String(v.ukuran || v.nama || '') + '|' + (v.tambahan || ''
 function modalDari(v){ const m = MENU_MENTAH.find(x=> (x.varian||[]).includes(v)); return (m && MODAL_MAP[m.id] && MODAL_MAP[m.id][kunciVar(v)]) || Number(v.modal) || 0; }
 const tanpaModal = arr => (arr||[]).map(({modal, ...x})=> x);
 async function simpanModal(id, varian){ const v = {}; varian.forEach(x=> v[kunciVar(x)] = Number(x.modal)||0); await setDoc(doc(db,'modal_menu',id), { v }); }
-function lapisan(isi){ const d = document.createElement('div');
-  d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px';
-  d.innerHTML = '<div style="background:#fff;color:#222;border-radius:16px;padding:18px;width:100%;max-width:380px;max-height:85vh;overflow:auto">' + isi + '<button data-x style="width:100%;padding:10px;margin-top:8px">Tutup</button></div>';
-  d.querySelectorAll('input').forEach(i=> i.style.cssText = 'width:100%;box-sizing:border-box;padding:10px;margin:4px 0 10px;font-size:16px');
+function lapisan(isi){
+  const d = document.createElement('div'); d.className = 'cartOverlay show';
+  const judul = (/<h3>(.*?)<\/h3>/.exec(isi) || [,''])[1];
+  d.innerHTML = `<div class="adminSheet"><div class="adminHead"><h2>${judul}</h2><button data-x>\u2715</button></div><div class="adminBody">${isi.replace(/<h3>.*?<\/h3>/,'')}</div></div>`;
+  d.querySelectorAll('.adminBody > input').forEach(i=>{ const w = document.createElement('div'); w.className = 'formField'; const l = i.previousElementSibling; i.before(w); if(l && l.tagName === 'LABEL') w.append(l); w.append(i); });
+  d.querySelectorAll('[data-ok]').forEach(x=>{ x.className = 'saveFormBtn'; x.removeAttribute('style'); x.style.marginBottom = '14px'; });
   d.querySelector('[data-x]').onclick = ()=> d.remove(); document.body.appendChild(d); return d; }
+const barisLap = (judul, ket, nilai) => `<div class="lapRow"><div><div class="lrn">${judul}</div><div class="lrq">${ket}</div></div><div class="lrv">${nilai}</div></div>`;
+const kartuLap = (label, nilai) => `<div class="lapCard wide" style="margin-bottom:12px"><div class="lapLbl">${label}</div><div class="lapVal">${nilai}</div></div>`;
 function keluarOwner(){ if(unsubModal) unsubModal(); if(unsubKas) unsubKas(); unsubModal = unsubKas = null; MODAL_MAP = {};
   if(fbAuth.currentUser && !fbAuth.currentUser.isAnonymous) signOut(fbAuth).then(()=> signInAnonymously(fbAuth)); }
 async function siapkanOwner(){
@@ -8820,7 +8833,7 @@ async function ambil(nama){ const q = query(collection(db,nama), where('tanggal'
 el('setorBtn').onclick = async ()=>{
   const owner = SESI.jabatan === 'Owner';
   const rows = (await ambil('setor')).filter(x=> owner || x.outlet === SESI.outlet).sort((a,b)=> b.waktu.toMillis() - a.waktu.toMillis());
-  const daftar = rows.map(x=> `<p>${x.waktu.toDate().toTimeString().slice(0,5)} · ${escHtmlPg(x.outlet)} · ${escHtmlPg(x.karyawan)}<br><b>${rupiah(x.jumlah)}</b> ${escHtmlPg(x.catatan)}</p>`).join('') || '<p>Belum ada setoran hari ini.</p>';
+  const daftar = kartuLap('Total setoran hari ini', rupiah(rows.reduce((t,x)=> t + x.jumlah, 0))) + (rows.map(x=> barisLap(escHtmlPg(x.karyawan) + ' \u00b7 ' + escHtmlPg(x.outlet), x.waktu.toDate().toTimeString().slice(0,5) + ' ' + escHtmlPg(x.catatan), rupiah(x.jumlah))).join('') || '<div class="empty">Belum ada setoran hari ini.</div>');
   const form = owner ? '' : '<label>Jumlah disetor (Rp)</label><input type="number" inputmode="numeric" min="1"><label>Catatan (disetor ke siapa)</label><input type="text"><button data-ok style="width:100%;padding:12px">Simpan setoran</button>';
   const d = lapisan('<h3>Setor uang</h3>' + form + daftar);
   if(!owner) d.querySelector('[data-ok]').onclick = async e=>{
@@ -8858,7 +8871,7 @@ el('ringkasBtn').onclick = async ()=>{
       const th = teh.find(x=> x.id === stokTehDocId(o)); if(th) t += `Sisa teh: ${th.ml} ml\n`;
       t += `Stok menipis: ${tipis.join(', ') || 'tidak ada'}\n`;
     });
-    const d = lapisan(`<h3>Ringkasan harian</h3><pre style="white-space:pre-wrap;font:13px sans-serif">${escHtmlPg(t)}</pre><button data-ok style="width:100%;padding:12px">Kirim ke WhatsApp</button>`);
+    const d = lapisan(`<h3>Ringkasan harian</h3><pre class="lapCard" style="white-space:pre-wrap;font-family:inherit;font-size:12.5px;line-height:1.6;margin:0 0 12px">${escHtmlPg(t)}</pre><button data-ok style="width:100%;padding:12px">Kirim ke WhatsApp</button>`);
     d.querySelector('[data-ok]').onclick = ()=> window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank');
   }catch(e){ console.error(e); showToast('Ringkasan gagal dibuat', false); }
 };
@@ -8868,7 +8881,7 @@ el('tutupKasBtn').onclick = async ()=>{
   const tgl = tanggalHariIniStr();
   if(SESI.jabatan === 'Owner'){
     const r = (await ambil('tutup_kas')).sort((a,b)=> b.waktu.toMillis() - a.waktu.toMillis());
-    lapisan('<h3>Tutup kas hari ini</h3>' + (r.map(k=> `<p style="border-bottom:1px solid #ddd;padding-bottom:8px"><b>${escHtmlPg(k.outlet)}</b> · ${escHtmlPg(k.karyawan)} · ${k.waktu.toDate().toTimeString().slice(0,5)}<br>Seharusnya ${rupiah(k.seharusnya)}, di laci ${rupiah(k.uang)}<br><b style="color:${k.selisih?'#b00020':'#1b7a3a'}">${k.selisih ? (k.selisih<0?'Kurang ':'Lebih ') + rupiah(Math.abs(k.selisih)) : 'Cocok'}</b></p>`).join('') || '<p>Belum ada karyawan yang tutup kas.</p>'));
+    lapisan('<h3>Tutup kas hari ini</h3>' + (r.map(k=> `<div class="lapCard" style="margin-bottom:12px"><div class="lapLbl">${escHtmlPg(k.outlet)} \u00b7 ${escHtmlPg(k.karyawan)} \u00b7 ${k.waktu.toDate().toTimeString().slice(0,5)}</div><div class="lapVal" style="color:${k.selisih?'var(--merah)':'var(--pine-700)'}">${k.selisih ? (k.selisih<0?'Kurang ':'Lebih ') + rupiah(Math.abs(k.selisih)) : 'Cocok'}</div>${[['Kembalian awal',k.awal],['Penjualan tunai',k.tunai],['Pengeluaran',k.pengeluaran],['Sudah disetor',k.setor||0],['Seharusnya di laci',k.seharusnya],['Uang di laci',k.uang]].map(([n,v])=> barisLap(n,'',rupiah(v))).join('')}</div>`).join('') || '<div class="empty">Belum ada karyawan yang tutup kas.</div>'));
     return;
   }
   const d = lapisan('<h3>Tutup kas</h3><label>Uang kembalian awal di laci (isi 0 kalau tidak ada)</label><input type="number" inputmode="numeric" value="0"><label>Total uang tunai di laci sekarang</label><input type="number" inputmode="numeric"><button data-ok style="width:100%;padding:12px">Simpan tutup kas</button>');

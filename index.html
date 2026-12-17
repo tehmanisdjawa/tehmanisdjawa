@@ -1483,6 +1483,8 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 01-8 0"/></svg>
         <span>Pengeluaran</span>
       </button>
+      <button class="menuDropItem" id="setorBtn" style="display:none;"><span>Setor Uang</span></button>
+      <button class="menuDropItem" id="ringkasBtn" style="display:none;"><span>Ringkasan Harian (WA)</span></button>
       <button class="menuDropItem" id="tutupKasBtn" style="display:none;"><span>Tutup Kas</span></button>
       <button class="menuDropItem" id="hargaModalBtn" style="display:none;">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 6.5C17 4.6 14.8 3.5 12 3.5S7 4.7 7 6.8c0 4.4 10 2.2 10 6.6 0 2.2-2.2 3.6-5 3.6s-5-1.2-5-3.2"/></svg>
@@ -2598,6 +2600,7 @@ function tutupLoginScreen(){
 
 function prosesLogout(diam){
   keluarOwner();
+  unsubAntre.forEach(f=>f()); unsubAntre = [];
   if(cekSesiTimer) clearInterval(cekSesiTimer);
   if(unsubMenu){ unsubMenu(); unsubMenu = null; }
   if(unsubStokMenu){ unsubStokMenu(); unsubStokMenu = null; }
@@ -2695,6 +2698,7 @@ function terapkanTampilanJabatan(){
   el('modeEditMenuBtn').style.display = isOwner ? 'flex' : 'none';
   el('stokBtn').style.display = SESI ? 'flex' : 'none';
   el('tutupKasBtn').style.display = (SESI && (isOwner || SESI.outlet)) ? 'flex' : 'none';
+  el('setorBtn').style.display = el('ringkasBtn').style.display = el('tutupKasBtn').style.display;
   setTimeout(siapkanOwner, 0);
   el('setGlobalStokSasetTopBtn').style.display = isOwner ? 'flex' : 'none';
   el('undoRedoRow').style.display = isOwner ? 'flex' : 'none';
@@ -2864,6 +2868,7 @@ async function cobaAutoLogin(){
 
 function mulaiSemuaSetelahLogin(){
   loadMenuRealtime();
+  pantauAntrean();
   loadKaryawanList();
   loadMotivasiPool().then(mulaiSiklusMotivasi);
   if(SESI && SESI.jabatan === 'Owner') mulaiPengecekanStokMenipis();
@@ -8786,10 +8791,81 @@ function htmlPilihStok(b){ const opsi = POLA_NORMALISASI_UKURAN.map(p=> ['cup:'+
   return '<label>Masukkan ke stok</label><select class="pgStok"><option value="">Tidak masuk stok</option>' + opsi.map(([v,n])=> `<option value="${escHtmlPg(v)}" ${b.stok===v?'selected':''}>${escHtmlPg(n)}</option>`).join('') + '</select>' +
     (b.stok ? `<label>Isi per satuan beli (pcs)</label><input class="pgIsi" type="number" min="1" value="${isiBaris(b)}">` : ''); }
 
+
+/* ===== INDIKATOR BELUM TERKIRIM ===== */
+let unsubAntre = [];
+const antre = {};
+function tampilAntrean(){
+  let p = el('antreanPil');
+  if(!p){ p = document.createElement('div'); p.id = 'antreanPil';
+    p.style.cssText = 'position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:9999;padding:8px 12px;border-radius:20px;color:#fff;font-size:12px;font-weight:700;pointer-events:none';
+    document.body.appendChild(p); }
+  const n = Object.values(antre).reduce((a,b)=>a+b, 0), off = !navigator.onLine;
+  p.style.display = (n || off) ? 'block' : 'none';
+  p.style.background = off ? '#b00020' : '#a15c00';
+  p.textContent = (off ? 'Offline' : 'Mengirim') + (n ? ' · ' + n + ' catatan belum terkirim' : '');
+}
+addEventListener('online', tampilAntrean); addEventListener('offline', tampilAntrean);
+function pantauAntrean(){
+  unsubAntre.forEach(f=>f());
+  unsubAntre = ['transaksi','pengeluaran','setor','tutup_kas'].map(nama=> onSnapshot(
+    query(collection(db,nama), where('tanggal','>=',tanggalMundurStr(1))), { includeMetadataChanges:true },
+    s=>{ antre[nama] = s.docs.filter(d=> d.metadata.hasPendingWrites).length; tampilAntrean(); }));
+}
+async function ambil(nama){ const q = query(collection(db,nama), where('tanggal','==',tanggalHariIniStr()));
+  let s; try{ s = await (navigator.onLine ? getDocs(q) : getDocsFromCache(q)); }catch(e){ s = await getDocsFromCache(q); }
+  return s.docs.map(d=> d.data()); }
+
+/* ===== SETOR UANG (tanpa konfirmasi) ===== */
+el('setorBtn').onclick = async ()=>{
+  const owner = SESI.jabatan === 'Owner';
+  const rows = (await ambil('setor')).filter(x=> owner || x.outlet === SESI.outlet).sort((a,b)=> b.waktu.toMillis() - a.waktu.toMillis());
+  const daftar = rows.map(x=> `<p>${x.waktu.toDate().toTimeString().slice(0,5)} · ${escHtmlPg(x.outlet)} · ${escHtmlPg(x.karyawan)}<br><b>${rupiah(x.jumlah)}</b> ${escHtmlPg(x.catatan)}</p>`).join('') || '<p>Belum ada setoran hari ini.</p>';
+  const form = owner ? '' : '<label>Jumlah disetor (Rp)</label><input type="number" inputmode="numeric" min="1"><label>Catatan (disetor ke siapa)</label><input type="text"><button data-ok style="width:100%;padding:12px">Simpan setoran</button>';
+  const d = lapisan('<h3>Setor uang</h3>' + form + daftar);
+  if(!owner) d.querySelector('[data-ok]').onclick = async e=>{
+    const [j,c] = d.querySelectorAll('input'), jumlah = Number(j.value);
+    if(!(jumlah > 0)){ showToast('Isi jumlah setoran', false); return; }
+    e.target.disabled = true;
+    try{ const ok = await kirim(addDoc(collection(db,'setor'), { tanggal: tanggalHariIniStr(), waktu: Timestamp.now(), outlet: SESI.outlet, karyawan: SESI.namaTampilan, jumlah, catatan: c.value.trim() }));
+      d.remove(); showToast(ok ? 'Setoran tercatat' : 'Setoran tersimpan, terkirim saat ada sinyal'); }
+    catch(x){ console.error(x); e.target.disabled = false; showToast('Gagal menyimpan setoran', false); }
+  };
+};
+
+/* ===== RINGKASAN HARIAN WA (tanpa modal & laba) ===== */
+el('ringkasBtn').onclick = async ()=>{
+  try{
+    const owner = SESI.jabatan === 'Owner', milik = x => owner || x.outlet === SESI.outlet;
+    const [trx, peng, setor, kas] = await Promise.all(['transaksi','pengeluaran','setor','tutup_kas'].map(async n=> (await ambil(n)).filter(milik)));
+    const semua = async n => { const q = collection(db,n); const s = await (navigator.onLine ? getDocs(q) : getDocsFromCache(q)); return s.docs.map(d=> ({ id:d.id, ...d.data() })); };
+    const [stok, cup, teh] = await Promise.all(['stok','stok_cup_ukuran','stok_teh'].map(semua));
+    const jml = (a,f) => a.reduce((s,x)=> s + (Number(f(x))||0), 0);
+    const outlets = owner ? [...new Set([...trx, ...peng, ...setor, ...kas].map(x=> x.outlet||''))] : [SESI.outlet];
+    let t = `*Ringkasan ${tanggalIndo(tanggalHariIniStr())}*\n`;
+    outlets.forEach(o=>{
+      const di = a => a.filter(x=> (x.outlet||'') === o), tr = di(trx), terjual = {};
+      tr.forEach(x=> (x.items||[]).forEach(i=> terjual[i.nama] = (terjual[i.nama]||0) + i.qty));
+      t += `\n*${o || '(tanpa outlet)'}*\nPenjualan: ${rupiah(jml(tr,x=>x.total))} (${tr.length} transaksi, ${jml(tr,x=>x.jumlahItem)} item)\n`;
+      [...new Set(tr.map(x=>x.metode))].forEach(m=> t += `- ${m}: ${rupiah(jml(tr.filter(x=>x.metode===m),x=>x.total))}\n`);
+      const top = Object.entries(terjual).sort((a,b)=>b[1]-a[1]).slice(0,5);
+      if(top.length) t += `Terlaris: ${top.map(([n,q])=> n + ' ' + q).join(', ')}\n`;
+      t += `Pengeluaran: ${rupiah(jml(di(peng),x=>x.total))}\n`;
+      di(peng).forEach(p=> t += `- ${p.barang} ${p.qty} ${p.satuan}: ${rupiah(p.total)}\n`);
+      t += `Setoran: ${rupiah(jml(di(setor),x=>x.jumlah))}\n`;
+      di(kas).forEach(k=> t += `Tutup kas ${k.karyawan}: ${k.selisih ? (k.selisih<0?'KURANG ':'LEBIH ') + rupiah(Math.abs(k.selisih)) : 'cocok'}\n`);
+      const tipis = [...di(stok).filter(x=> x.jumlah <= BATAS_STOK_MENIPIS).map(x=> x.nama + ' ' + x.jumlah), ...di(cup).filter(x=> x.jumlah <= BATAS_STOK_MENIPIS).map(x=> 'Cup ' + x.ukuran + ' ' + x.jumlah)];
+      const th = teh.find(x=> x.id === stokTehDocId(o)); if(th) t += `Sisa teh: ${th.ml} ml\n`;
+      t += `Stok menipis: ${tipis.join(', ') || 'tidak ada'}\n`;
+    });
+    const d = lapisan(`<h3>Ringkasan harian</h3><pre style="white-space:pre-wrap;font:13px sans-serif">${escHtmlPg(t)}</pre><button data-ok style="width:100%;padding:12px">Kirim ke WhatsApp</button>`);
+    d.querySelector('[data-ok]').onclick = ()=> window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank');
+  }catch(e){ console.error(e); showToast('Ringkasan gagal dibuat', false); }
+};
+
 /* ===== TUTUP KAS ===== */
 el('tutupKasBtn').onclick = async ()=>{
   const tgl = tanggalHariIniStr();
-  const ambil = async nama => { const q = query(collection(db,nama), where('tanggal','==',tgl)); let s; try{ s = await (navigator.onLine ? getDocs(q) : getDocsFromCache(q)); }catch(e){ s = await getDocsFromCache(q); } return s.docs.map(d=> d.data()); };
   if(SESI.jabatan === 'Owner'){
     const r = (await ambil('tutup_kas')).sort((a,b)=> b.waktu.toMillis() - a.waktu.toMillis());
     lapisan('<h3>Tutup kas hari ini</h3>' + (r.map(k=> `<p style="border-bottom:1px solid #ddd;padding-bottom:8px"><b>${escHtmlPg(k.outlet)}</b> · ${escHtmlPg(k.karyawan)} · ${k.waktu.toDate().toTimeString().slice(0,5)}<br>Seharusnya ${rupiah(k.seharusnya)}, di laci ${rupiah(k.uang)}<br><b style="color:${k.selisih?'#b00020':'#1b7a3a'}">${k.selisih ? (k.selisih<0?'Kurang ':'Lebih ') + rupiah(Math.abs(k.selisih)) : 'Cocok'}</b></p>`).join('') || '<p>Belum ada karyawan yang tutup kas.</p>'));
@@ -8806,8 +8882,9 @@ el('tutupKasBtn').onclick = async ()=>{
       const baru = x => milik(x) && x.waktu.toMillis() > sejak;
       const tunai = (await ambil('transaksi')).filter(x=> baru(x) && x.metode === 'Cash').reduce((s,x)=> s + (x.total||0), 0);
       const pengeluaran = (await ambil('pengeluaran')).filter(x=> baru(x) && x.dariLaci !== false).reduce((s,x)=> s + (x.total||0), 0);
-      const awal = Number(a)||0, uang = Number(u)||0, seharusnya = awal + tunai - pengeluaran;
-      const ok = await kirim(addDoc(collection(db,'tutup_kas'), { tanggal: tgl, waktu: Timestamp.now(), outlet: SESI.outlet, karyawan: SESI.namaTampilan, awal, tunai, pengeluaran, seharusnya, uang, selisih: uang - seharusnya }));
+      const setor = (await ambil('setor')).filter(baru).reduce((s,x)=> s + (x.jumlah||0), 0);
+      const awal = Number(a)||0, uang = Number(u)||0, seharusnya = awal + tunai - pengeluaran - setor;
+      const ok = await kirim(addDoc(collection(db,'tutup_kas'), { tanggal: tgl, waktu: Timestamp.now(), outlet: SESI.outlet, karyawan: SESI.namaTampilan, awal, tunai, pengeluaran, setor, seharusnya, uang, selisih: uang - seharusnya }));
       d.remove(); showToast(ok ? 'Tutup kas terkirim' : 'Tutup kas tersimpan, terkirim saat ada sinyal');
     }catch(x){ console.error(x); e.target.disabled = false; showToast('Gagal tutup kas', false); }
   };
